@@ -103,9 +103,10 @@ static SLOT: [Slot; SLOTS] = [const {
 }; SLOTS];
 
 /// The process's clock in milliseconds ([`now_ms`]) as the thread that
-/// watches for stalls last read it (every 100 ms): what a note stores,
-/// with no clock read of its own. One run: 8,346 notes and 26,239 locks
-/// taken a frame, each with a read of the clock.
+/// watches for stalls last read it (every 100 ms; the thread that watches
+/// for long frames, if asked for, moves it every 10 ms, [`coarse_tick`]): what a note
+/// stores, with no clock read of its own. One run: 8,346 notes and 26,239
+/// locks taken a frame, each with a read of the clock.
 static COARSE: AtomicU64 = AtomicU64::new(0);
 
 /// [`COARSE`], or the clock itself while nothing keeps it (the watching
@@ -204,6 +205,16 @@ pub(crate) fn doing(what: Doing, arg: u64) -> Noted {
     Noted { before: Some(before), zone }
 }
 
+/// Moves [`COARSE`] to the clock, for the thread that watches for long
+/// frames (`crate::lurch`, every 10 ms): a wait in a frame of 100 ms is
+/// then told to 10 ms, not to the 100 ms of [`start`]'s thread. Nothing
+/// while [`COARSE`] is not kept: a note then reads the clock itself.
+pub(crate) fn coarse_tick() {
+    if COARSE.load(Relaxed) != 0 {
+        COARSE.store(now_ms(), Relaxed);
+    }
+}
+
 /// Diagnostics: notes made ([`doing`]) and locks taken ([`took`]) since
 /// the last call, all threads: summed from the slots.
 #[cfg(feature = "diagnostics")]
@@ -222,7 +233,8 @@ pub(crate) static TAKER: [[AtomicU64; 2]; 2] = [const { [const { AtomicU64::new(
 
 /// This thread took lock `which` of [`TAKER`]. Stored only where it
 /// changes: a thread that takes the lock again and again within the same
-/// tenth of a second reads the line and leaves it shared.
+/// step of [`COARSE`] (a tenth of a second, or a hundredth while long
+/// frames are watched for) reads the line and leaves it shared.
 pub(crate) fn took(which: usize) {
     #[cfg(feature = "diagnostics")]
     if let Some(s) = slot() {
@@ -355,7 +367,7 @@ fn stacks(why: &str) {
 }
 
 /// The name a thread was given (`SetThreadDescription`), if any.
-fn name_of(thread: u32) -> String {
+pub(crate) fn name_of(thread: u32) -> String {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{GetThreadDescription, OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
     // SAFETY: a handle opened and closed here; the description is the
@@ -381,9 +393,11 @@ fn name_of(thread: u32) -> String {
     }
 }
 
-/// Says what every thread with a slot is waiting for, and the locks'
-/// state, under `why`.
-pub(crate) fn say(why: &str) {
+/// Every wait noted at this moment, a line each (the thread, what it waits
+/// for, where, and for how long), and how many threads are idle, which have
+/// no line: for the stall report ([`say`]) and for the line of a long frame
+/// (`crate::lurch`), so that both tell a wait the same way.
+pub(crate) fn waits() -> (Vec<String>, usize) {
     let now = now_ms();
     let taken = (TAKEN.load(Relaxed) as usize).min(SLOTS);
     let mut lines = Vec::new();
@@ -407,6 +421,14 @@ pub(crate) fn say(why: &str) {
             now.saturating_sub(s.since.load(Relaxed))
         ));
     }
+    (lines, idle)
+}
+
+/// Says what every thread with a slot is waiting for, and the locks'
+/// state, under `why`.
+pub(crate) fn say(why: &str) {
+    let now = now_ms();
+    let (lines, idle) = waits();
     // What waiting queues hold: a title thread may wait for a fence whose
     // signal a queue holds behind a wait (`crate::queue::held_report`).
     let queues = crate::queue::held_report();
