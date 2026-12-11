@@ -51,7 +51,7 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input (a path that a test harness gives each
 /// run), logging, stall and crash diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 27] = [
+const RUNTIME_ONLY: [&str; 28] = [
     "LARP_PRELOAD",
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_DRAWN_PIPELINES",
@@ -69,6 +69,7 @@ const RUNTIME_ONLY: [&str; 27] = [
     "LARP_INPUT_SCRIPT",
     "LARP_WARM_MANIFEST",
     "LARP_STALL_S",
+    "LARP_LURCH_MS",
     "LARP_STACKS",
     "LARP_STACKS_AT_KILL",
     "LARP_TITLE_WATCHDOG",
@@ -781,10 +782,11 @@ mod tests {
         assert!(decode(&bytes, &changed.identity()).is_none());
     }
 
-    /// The stall, stack-dump and watchdog switches only change what a run
-    /// reports or whether the title's watchdog may end it, so turning one on
-    /// for a diagnostic run keeps the normal run's manifest, and the other
-    /// way round. A description input still changes the identity.
+    /// The stall, long-frame, stack-dump and watchdog switches only change
+    /// what a run reports or whether the title's watchdog may end it, so
+    /// turning one on for a diagnostic run keeps the normal run's manifest,
+    /// and the other way round. A description input still changes the
+    /// identity.
     #[test]
     fn diagnostic_switches_keep_the_warm_manifest() {
         let with = |extra: Option<(&str, &str)>| {
@@ -797,6 +799,8 @@ mod tests {
         for (key, value) in [
             ("LARP_STALL_S", "20"),
             ("LARP_STALL_S", "0"),
+            ("LARP_LURCH_MS", "90"),
+            ("LARP_LURCH_MS", "0"),
             ("LARP_STACKS", "10,60"),
             ("LARP_STACKS_AT_KILL", "1"),
             ("LARP_TITLE_WATCHDOG", "0"),

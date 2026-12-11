@@ -95,6 +95,8 @@ mod indirect;
 pub mod list;
 #[cfg(feature = "diagnostics")]
 mod loopreport;
+/// What our threads were doing while a frame of the title's ran long (`LARP_LURCH_MS`).
+mod lurch;
 pub mod object;
 pub mod overlay;
 mod output_mode;
